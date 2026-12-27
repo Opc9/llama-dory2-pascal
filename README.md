@@ -61,7 +61,7 @@ Out of the box, Dory2 (`num_loops=2`, `temp=1.0`, unbounded thinking) is prone t
 | **Fast / Direct (Default Temp)** | `1` | `--reasoning off` | `1.0` | `0.95` | **~29.0 tok/s** | Occasional random flips on close MCQ distractors without thinking or lower temp. |
 | **2-Loop Budgeted Reasoning** | `2` | `--reasoning-budget 512` | `1.0` | `0.95` | **~20.6–20.7 tok/s** | Stable Solar JSON (`15.26`, 965–1,049 tok, ~47–51s). No extra math accuracy observed over 1-loop + 1024 budget despite ~30% lower throughput. |
 | **2-Loop Low Temp (Avoid)** | `2` | `--reasoning off` | `0.3` | `0.95` | — | Consistently produces gross-sum math errors (`18.75` instead of `15.26` on the Solar prompt — omits afternoon battery/load subtraction). |
-| **Stock Default (Avoid)** | `2` | Unbounded | `1.0` | `0.95` | — | Prone to endless self-verification loops (*"Wait..."*, *"Let me read carefully..."*), burning 5k–10k+ tokens on simple problems. |
+| **Stock Default (N/R)** | `2` | Unbounded | `1.0` | `0.95` | — | Prone to endless self-verification loops (*"Wait..."*, *"Let me read carefully..."*), burning 5k–10k+ tokens on simple problems. |
 
 ### Key Takeaways
 
@@ -94,7 +94,7 @@ Out of the box, Dory2 (`num_loops=2`, `temp=1.0`, unbounded thinking) is prone t
 | **Graphs reused / reallocs** | `1406` / `0` |
 | **Slot context / threads** | `16384` ctx, `n_slots=1`, `n_threads=6` |
 
-16K ctx Benchmark
+16K ctx Benchmark 2 Loops
 ![GTX 1070 8 GB Dory 2.0 Benchmark](benchmark-gtx1070.png)
 
 ---
