@@ -23,7 +23,7 @@ jobs:
         with:
           cuda: '12.9.1'
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "nvml_dev"]'
 
       - name: Configure CMake (Ninja + sm_61)
         shell: pwsh
