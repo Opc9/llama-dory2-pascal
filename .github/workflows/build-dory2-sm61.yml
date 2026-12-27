@@ -15,19 +15,23 @@ jobs:
           ref: c7a2009584dce855eb7dece379010e89f1ceb521
           fetch-depth: 1
 
+      - name: Setup MSVC x64 Environment
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Setup CUDA 12.9
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
           cuda: '12.9.1'
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev"]'
 
-      - name: Configure CMake (sm_61)
+      - name: Configure CMake (Ninja + sm_61)
         shell: pwsh
         run: |
-          cmake -B build `
+          cmake -B build -G Ninja `
             -DGGML_CUDA=ON `
             -DCMAKE_CUDA_ARCHITECTURES=61 `
+            -DCMAKE_CUDA_FLAGS="-allow-unsupported-compiler" `
             -DBUILD_SHARED_LIBS=ON `
             -DLLAMA_BUILD_TESTS=OFF `
             -DLLAMA_BUILD_EXAMPLES=OFF `
@@ -36,14 +40,14 @@ jobs:
       - name: Build llama-server and llama-cli
         shell: pwsh
         run: |
-          cmake --build build --config Release -j --target llama-server llama-cli
+          cmake --build build -j --target llama-server llama-cli
 
       - name: Collect binaries
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item build\bin\Release\*.exe dist\
-          Copy-Item build\bin\Release\*.dll dist\
+          Copy-Item build\bin\*.exe dist\
+          Copy-Item build\bin\*.dll dist\
           Get-ChildItem dist
 
       - name: Upload artifact
