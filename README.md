@@ -59,6 +59,8 @@ $env:PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9\bin;$env:P
 | **Prompt Processing** | ~217 tok/s |
 | **Generation (Steady-State)** | ~21.3 tok/s |
 
+Benchmark proof with 16834 ctx
+![GTX 1070 8 GB Dory 2.0 Benchmark](benchmark-gtx1070.png)
 ---
 
 ## Build Configuration
