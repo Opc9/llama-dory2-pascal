@@ -39,7 +39,7 @@ $env:PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9\bin;$env:P
   --no-context-shift `
   --jinja --reasoning on `
   --temp 1.0 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 `
-  --override-kv "dory2.num_loops=int:2,dory2.recurrent_kv_cache_mode=str:last_loop"
+  --override-kv "dory2.num_loops=int:2,dory2.recurrent_kv_cache_mode=str:per_loop"
 ```
 
 3. Open `http://127.0.0.1:8080` in your browser for the Web UI, or point any OpenAI-compatible client to `http://127.0.0.1:8080/v1` (model: `dory2`).
