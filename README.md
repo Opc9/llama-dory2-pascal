@@ -33,22 +33,47 @@ $env:PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9\bin;$env:P
   --alias dory2 `
   --host 127.0.0.1 --port 8080 `
   -ngl 999 `
-  --ctx-size 8192 --parallel 1 `
+  --ctx-size 16384 --parallel 1 `
   --batch-size 512 --ubatch-size 512 `
   --cache-type-k f16 --cache-type-v f16 `
   --no-context-shift `
-  --jinja --reasoning on `
-  --temp 1.0 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 `
-  --override-kv "dory2.num_loops=int:2,dory2.recurrent_kv_cache_mode=str:last_loop"
+  --jinja --reasoning-budget 1024 `
+  --temp 1 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 `
+  --override-kv "dory2.num_loops=int:1,dory2.recurrent_kv_cache_mode=str:last_loop"
 ```
 
 3. Open `http://127.0.0.1:8080` in your browser for the Web UI, or point any OpenAI-compatible client to `http://127.0.0.1:8080/v1` (model: `dory2`).
 
-> **Tip:** Set `dory2.num_loops` to `int:1` (fastest), `int:2` (recommended default), or `int:4` (maximum reasoning accuracy). Keeping `recurrent_kv_cache_mode=str:last_loop` holds KV cache VRAM at the 1-loop footprint regardless of loop count.
+> **Tip:** Set `--reasoning-budget 1024` with `dory2.num_loops=int:1` to prevent endless *"Wait..."* verification loops while keeping single-loop speed (~29.6 tok/s). Keeping `recurrent_kv_cache_mode=str:last_loop` holds KV cache VRAM at the 1-loop footprint regardless of loop count.
+
+---
+
+## Recommended Findings & Profiles (GTX 1070 8 GB / `Q8_0`)
+
+Out of the box, Dory2 (`num_loops=2`, `temp=1.0`, unbounded thinking) is prone to repetitive *"Wait..."* / *"Let me read carefully..."* verification loops that burn 5k–10k tokens on simple prompts. Capping thinking with `--reasoning-budget` and matching `num_loops` to the task makes the model fast, predictable, and reliable.
+
+### Configuration Comparison
+
+| Profile / Use Case | `num_loops` | Reasoning Setting | Temp | `top_p` | Throughput | Behavior & Benchmark Notes |
+| :--- | :---: | :--- | :---: | :---: | :---: | :--- |
+| **Best Overall (Recommended)** | `1` | `--reasoning-budget 1024` | `1.0` | `0.95` | **~29.6 tok/s** | Clean passes on 5/5 MCQs (1,045 tok, 35.15s), Wolf/Goat/Cabbage (1,242 tok, 42.01s), and Solar JSON (`15.26`, 1,413 tok, 47.73s). Avoids runaway loops while keeping single-loop speed. |
+| **Fast / Direct / MCQs** | `1` | `--reasoning off` | `0.3` | `0.95` | **~29.0–29.8 tok/s** | 6/6 consistent on MCQs (656ms) and accurate Solar JSON (`15.26`). Low temp eliminates single-pass sampling flips. |
+| **Fast / Direct (Default Temp)** | `1` | `--reasoning off` | `1.0` | `0.95` | **~29.0 tok/s** | Occasional random flips on close MCQ distractors without thinking or lower temp. |
+| **2-Loop Budgeted Reasoning** | `2` | `--reasoning-budget 512` | `1.0` | `0.95` | **~20.6–20.7 tok/s** | Stable Solar JSON (`15.26`, 965–1,049 tok, ~47–51s). No extra math accuracy observed over 1-loop + 1024 budget despite ~30% lower throughput. |
+| **2-Loop Low Temp (Avoid)** | `2` | `--reasoning off` | `0.3` | `0.95` | — | Consistently produces gross-sum math errors (`18.75` instead of `15.26` on the Solar prompt — omits afternoon battery/load subtraction). |
+| **Stock Default (Avoid)** | `2` | Unbounded | `1.0` | `0.95` | — | Prone to endless self-verification loops (*"Wait..."*, *"Let me read carefully..."*), burning 5k–10k+ tokens on simple problems. |
+
+### Key Takeaways
+
+- **`--reasoning-budget` is the main fix:** Bounding thinking to `512`–`1024` tokens stops unbounded verification spirals and turns Dory2 from near-unusable into a reliable local model.
+- **`num_loops=1` outperforms `2` for daily use:** The extra recurrent pass drops speed from **~29.6 tok/s** to **~20.6 tok/s** without improving math accuracy in these tests.
+- **Inverse temperature behavior:** With `num_loops=1` and thinking **off**, `temp=0.3` is far more consistent than `1.0`. With `num_loops=2`, `temp=0.3` collapses onto wrong arithmetic paths (`18.75` gross sum), while `temp=1.0` succeeds.
 
 ---
 
 ## Verified Benchmark (GTX 1070 8 GB)
+
+### Baseline (`num_loops=2`, `8192` ctx)
 
 | Metric | Result |
 | :--- | :--- |
@@ -59,8 +84,19 @@ $env:PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9\bin;$env:P
 | **Prompt Processing** | ~217 tok/s |
 | **Generation (Steady-State)** | ~21.3 tok/s |
 
+### Recommended (`num_loops=1`, `--reasoning-budget 1024`, `16384` ctx)
+
+| Metric | Value |
+| :--- | :--- |
+| **Prompt eval time** | `290.09 ms` / `191 tokens` (`1.52 ms/tok`, **`658.41 tok/s`**) |
+| **Generation eval time** | `47732.49 ms` / `1413 tokens` (`33.80 ms/tok`, **`29.58 tok/s`**) |
+| **Total time** | `48022.58 ms` / `1604 tokens` |
+| **Graphs reused / reallocs** | `1406` / `0` |
+| **Slot context / threads** | `16384` ctx, `n_slots=1`, `n_threads=6` |
+
 16K ctx Benchmark
 ![GTX 1070 8 GB Dory 2.0 Benchmark](benchmark-gtx1070.png)
+
 ---
 
 ## Build Configuration
