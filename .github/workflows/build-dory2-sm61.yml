@@ -16,11 +16,11 @@ jobs:
           fetch-depth: 1
 
       - name: Setup CUDA 12.9
-        uses: Jimver/cuda-toolkit@v0.2.23
+        uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: '12.9.0'
+          cuda: '12.9.1'
           method: network
-          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev"]'
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]'
 
       - name: Configure CMake (sm_61)
         shell: pwsh
