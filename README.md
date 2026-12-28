@@ -6,7 +6,7 @@
 
 Prebuilt **Windows x64 CUDA 12.9** binaries of [`shan18/llama.cpp`](https://github.com/shan18/llama.cpp/tree/nemotron-academia) (`nemotron-academia`, commit `c7a2009`) compiled specifically for **NVIDIA Pascal (`sm_61`)** GPUs—GTX 1050, 1050 Ti, 1060, 1070, 1070 Ti, 1080, 1080 Ti, and Titan Xp.
 
-Exists to bridge the gap while upstream `dory2` support ([`ggml-org/llama.cpp#32766`](https://github.com/ggml-org/llama.cpp/pull/32766)) is pending merge, so Pascal owners can run **NVIDIA Nemotron-Labs Dory 2.0 4B** locally without installing Visual Studio Build Tools.
+This repo bridges the gap while upstream `dory2` support ([`ggml-org/llama.cpp#32766`](https://github.com/ggml-org/llama.cpp/pull/32766)) is pending merge, letting Pascal owners run **NVIDIA Nemotron-Labs Dory 2.0 4B** locally without installing Visual Studio Build Tools.
 
 ---
 
@@ -15,14 +15,14 @@ Exists to bridge the gap while upstream `dory2` support ([`ggml-org/llama.cpp#32
 - **OS:** Windows 10 / 11 (x64)
 - **GPU:** NVIDIA Pascal (`sm_61`) with a CUDA 12–compatible driver
 - **CUDA Runtime:** CUDA Toolkit 12.x installed locally (or `cudart64_12.dll`, `cublas64_12.dll`, and `cublasLt64_12.dll` placed next to `llama-server.exe`)
-- **Model:** A GGUF checkpoint of [NVIDIA-Nemotron-Labs-Dory2.0-4B](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF) (e.g., `Q8_0` for 8 GB VRAM)
+- **Model:** A GGUF checkpoint of [NVIDIA-Nemotron-Labs-Dory2.0-4B](https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF) (`Q8_0` fits easily on 8 GB VRAM; `Q4_K_M` works well for 4–6 GB cards)
 
 ---
 
 ## Quick Start
 
 1. Download and extract the latest `.zip` from **[Releases](https://github.com/Opc9/llama-dory2-pascal/releases/latest)**.
-2. Open PowerShell in the extracted folder and run:
+2. Open PowerShell in the extracted folder and launch `llama-server.exe`:
 
 ```powershell
 # Add your CUDA 12.x bin folder to PATH (skip if already in system PATH)
@@ -39,62 +39,69 @@ $env:PATH = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.9\bin;$env:P
   --no-context-shift `
   --jinja --reasoning-budget 1024 `
   --temp 1 --top-p 0.95 --top-k 0 --min-p 0 --repeat-penalty 1 `
-  --override-kv "dory2.num_loops=int:1,dory2.recurrent_kv_cache_mode=str:last_loop"
+  --override-kv "dory2.num_loops=int:2,dory2.recurrent_kv_cache_mode=str:last_loop"
 ```
 
 3. Open `http://127.0.0.1:8080` in your browser for the Web UI, or point any OpenAI-compatible client to `http://127.0.0.1:8080/v1` (model: `dory2`).
 
-> **Tip:** Set `--reasoning-budget 1024` with `dory2.num_loops=int:1` to prevent endless *"Wait..."* verification loops while keeping single-loop speed (~29.6 tok/s). Keeping `recurrent_kv_cache_mode=str:last_loop` holds KV cache VRAM at the 1-loop footprint regardless of loop count.
+> **Important:** Always use `-ngl 999` (not `-ngl 99`). Dory 2.0 counts layers across every recurrent loop, so `-ngl 99` can accidentally leave layers on the CPU at higher loop counts.
 
 ---
 
-## Recommended Findings & Profiles (GTX 1070 8 GB / `Q8_0`)
+## Tuning Guide: Loops & Reasoning Budget
 
-Out of the box, Dory2 (`num_loops=2`, `temp=1.0`, unbounded thinking) is prone to repetitive *"Wait..."* / *"Let me read carefully..."* verification loops that burn 5k–10k tokens on simple prompts. Capping thinking with `--reasoning-budget` and matching `num_loops` to the task makes the model fast, predictable, and reliable.
+Dory 2.0 has two independent knobs that control how hard it thinks: **recurrent loops (`dory2.num_loops`)** and **written thinking tokens (`--reasoning-budget`)**. Out of the box (unbounded thinking), Dory 2.0 frequently falls into repetitive *"Wait..."* / *"Let me double-check..."* verification spirals that burn 6k–8k+ tokens on a single prompt.
 
-### Configuration Comparison
+### 1. Match `num_loops` to the Task
+- **`num_loops=1` (~29.6 tok/s):** Best for fast chat, quick Q&A, MCQs, and straightforward prompts.
+- **`num_loops=2` (~20.7 tok/s):** **Clearly improves math accuracy** on harder multi-step calculations (e.g., multi-window energy accounting and strict JSON math where `num_loops=1` drops terms).
+- **`num_loops=3` (~15.6 tok/s):** Noticeably slower decode with minimal extra gain over 2 loops in local testing.
 
-| Profile / Use Case | `num_loops` | Reasoning Setting | Temp | `top_p` | Throughput | Behavior & Benchmark Notes |
-| :--- | :---: | :--- | :---: | :---: | :---: | :--- |
-| **Best Overall (Recommended)** | `1` | `--reasoning-budget 1024` | `1.0` | `0.95` | **~29.6 tok/s** | Clean passes on 5/5 MCQs (1,045 tok, 35.15s), Wolf/Goat/Cabbage (1,242 tok, 42.01s), and Solar JSON (`15.26`, 1,413 tok, 47.73s). Avoids runaway loops while keeping single-loop speed. |
-| **Fast / Direct / MCQs** | `1` | `--reasoning off` | `0.3` | `0.95` | **~29.0–29.8 tok/s** | 6/6 consistent on MCQs (656ms) and accurate Solar JSON (`15.26`). Low temp eliminates single-pass sampling flips. |
-| **Fast / Direct (Default Temp)** | `1` | `--reasoning off` | `1.0` | `0.95` | **~29.0 tok/s** | Occasional random flips on close MCQ distractors without thinking or lower temp. |
-| **2-Loop Budgeted Reasoning** | `2` | `--reasoning-budget 512` | `1.0` | `0.95` | **~20.6–20.7 tok/s** | Stable Solar JSON (`15.26`, 965–1,049 tok, ~47–51s). No extra math accuracy observed over 1-loop + 1024 budget despite ~30% lower throughput. |
-| **2-Loop Low Temp (Avoid)** | `2` | `--reasoning off` | `0.3` | `0.95` | — | Consistently produces gross-sum math errors (`18.75` instead of `15.26` on the Solar prompt — omits afternoon battery/load subtraction). |
-| **Stock Default (N/R)** | `2` | Unbounded | `1.0` | `0.95` | — | Prone to endless self-verification loops (*"Wait..."*, *"Let me read carefully..."*), burning 5k–10k+ tokens on simple problems. |
+### 2. Adjust `--reasoning-budget` to Fit the Task
+- **Short / quick work:** Use a **lower budget** (`--reasoning-budget 512`) or turn thinking off (`--reasoning off` with `temp=0.3` on 1 loop) for snappy responses.
+- **Harder math / multi-step logic:** Pair **`num_loops=2`** with **`--reasoning-budget 1024`** (or slightly higher if a prompt needs longer derivation). In testing, capping 2-loop thinking at `1024` kept 100% accuracy on a 3-window solar accounting JSON test while cutting total time from **5m 44s (7,092 tokens)** down to **~49–54s (1,100 tokens)**.
+- **Avoid unbounded thinking:** Leaving `--reasoning-budget` uncapped regularly triggers 7k+ token self-verification loops without improving the final answer.
 
-### Key Takeaways
-
-- **`--reasoning-budget` is the main fix:** Bounding thinking to `512`–`1024` tokens stops unbounded verification spirals and turns Dory2 from near-unusable into a reliable local model.
-- **`num_loops=1` outperforms `2` for daily use:** The extra recurrent pass drops speed from **~29.6 tok/s** to **~20.6 tok/s** without improving math accuracy in these tests.
-- **Inverse temperature behavior:** With `num_loops=1` and thinking **off**, `temp=0.3` is far more consistent than `1.0`. With `num_loops=2`, `temp=0.3` collapses onto wrong arithmetic paths (`18.75` gross sum), while `temp=1.0` succeeds.
+### 3. KV Cache Mode (`last_loop`)
+- `dory2.recurrent_kv_cache_mode=str:last_loop` keeps KV cache VRAM at the 1-loop footprint regardless of loop count—ideal for 8 GB Pascal cards.
+- For **very long documents** where maximum recall matters and you have VRAM to spare, you can omit `last_loop` to avoid a slight long-context accuracy trade-off.
 
 ---
 
-## Verified Benchmark (GTX 1070 8 GB)
+## Tested Profiles (GTX 1070 8 GB / `Q8_0`)
 
-### Baseline (`num_loops=2`, `8192` ctx)
+| Profile / Use Case | `num_loops` | Reasoning Setting | Temp | Throughput | Observed Behavior & Benchmark Notes |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| **Hard Math & JSON (Recommended)** | `2` | `--reasoning-budget 1024` | `1.0` | **~20.7 tok/s** | **Exact pass** on 3-window solar accounting JSON (`1,100` tok, `~49–54s`). Captures the 2nd-loop math accuracy boost without runaway loops. |
+| **Fast General / Everyday** | `1` | `--reasoning-budget 1024` | `1.0` | **~29.6 tok/s** | Clean passes on 5/5 MCQs (`1,045` tok, `35.2s`), Wolf/Goat/Cabbage (`1,242` tok, `42.0s`), and simpler JSON math. Best speed-to-quality ratio for general use. |
+| **Quick / Direct / MCQs** | `1` | `--reasoning off` | `0.3` | **~29.0–29.8 tok/s** | 6/6 consistent on MCQs (`656 ms`) and fast direct answers. Low temp eliminates single-pass sampling flips. |
+| **Tight Budget 2-Loop** | `2` | `--reasoning-budget 512` | `1.0` | **~20.6 tok/s** | Good for shorter structured tasks (`~47–51s`); raise to `1024` if complex math gets cut off before the final answer. |
+| **2-Loop Low Temp (Avoid)** | `2` | `--reasoning off` | `0.3` | — | Collapses onto incorrect arithmetic paths on multi-step prompts. Keep `temp=1.0` when using 2 loops. |
+| **Unbounded Default (Avoid)** | `2` or `3` | Unlimited | `1.0` | ~15.6–20.4 tok/s | Spirals into *"Wait..."* verification loops (`7,092–7,659` tokens, `5m 44s – 8m 6s`) for the exact same answer as budgeted 2-loop. |
+
+---
+
+## Verified Benchmarks (GTX 1070 8 GB)
+
+### 2-Loop Budgeted Math (`num_loops=2`, `--reasoning-budget 1024`, `16384` ctx)
 
 | Metric | Result |
 | :--- | :--- |
-| **GPU** | NVIDIA GeForce GTX 1070 8 GB (`sm_61`) |
-| **Model** | `NVIDIA-Nemotron-Labs-Dory2.0-4B-Q8_0.gguf` |
-| **Settings** | `num_loops=2`, `last_loop` KV cache, `8192` ctx, `f16` KV |
-| **VRAM Used** | ~4.15 GB (leaving ~2.8+ GB free) |
-| **Prompt Processing** | ~217 tok/s |
-| **Generation (Steady-State)** | ~21.3 tok/s |
+| **GPU / Model** | NVIDIA GeForce GTX 1070 8 GB (`sm_61`) / `Dory2.0-4B-Q8_0.gguf` |
+| **Prompt Eval** | `557.1 tok/s` (`573 ms`), TTFT `811 ms` |
+| **Generation** | **`20.7 tok/s`** (`1,100` tokens in `53.0s`, `53.7s` total) |
+| **VRAM Used (8K–16K ctx, `last_loop`)** | ~4.15 GB (leaves plenty of headroom on 8 GB cards) |
 
-### Recommended (`num_loops=1`, `--reasoning-budget 1024`, `16384` ctx)
+### 1-Loop Fast Profile (`num_loops=1`, `--reasoning-budget 1024`, `16384` ctx)
 
-| Metric | Value |
+| Metric | Result |
 | :--- | :--- |
-| **Prompt eval time** | `290.09 ms` / `191 tokens` (`1.52 ms/tok`, **`658.41 tok/s`**) |
-| **Generation eval time** | `47732.49 ms` / `1413 tokens` (`33.80 ms/tok`, **`29.58 tok/s`**) |
-| **Total time** | `48022.58 ms` / `1604 tokens` |
-| **Graphs reused / reallocs** | `1406` / `0` |
-| **Slot context / threads** | `16384` ctx, `n_slots=1`, `n_threads=6` |
+| **Prompt Eval** | **`658.41 tok/s`** (`290.09 ms` / `191` tokens) |
+| **Generation** | **`29.58 tok/s`** (`47.73 s` / `1,413` tokens) |
+| **Graphs Reused / Reallocs** | `1406` / `0` (`n_slots=1`, `n_threads=6`) |
 
-16K ctx Benchmark 2 Loops
+## 2-Loop, `16384` ctx
+
 ![GTX 1070 8 GB Dory 2.0 Benchmark](benchmark-gtx1070.png)
 
 ---
